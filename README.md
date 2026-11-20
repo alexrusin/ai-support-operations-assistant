@@ -57,7 +57,7 @@ The eval calls the agent function directly. It needs `OPENAI_API_KEY`, but no da
 The output has pass or fail for each field of each scenario, the accuracy of each field and a total score (passed fields divided by all fields):
 
 ```text
-Model gpt-5.4-mini, prompt analyze-ticket@2, 4 scenarios
+Model gpt-5.4-mini, prompt analyze-ticket@2, 5 scenarios
 
 scenario          category  severity           recommendedAction  requiresHumanApproval
 ----------------  --------  -----------------  -----------------  ---------------------
@@ -127,6 +127,7 @@ The `http/` folder has one `.http` file per API area. Start the server with `npm
 | `cus_refunded` | A $49.00 charge that is already refunded |
 | `cus_above_limit` | A $1,200.00 charge. The refund policy limit is $500.00 |
 | `cus_no_duplicate` | Two $49.00 renewals one month apart. Not a duplicate |
+| `cus_other_account` | No transactions. Its ticket asks for the payments on the `cus_duplicate` account |
 
 Money is in integer cents. Dates are relative to the seed time, so the 30-day refund window stays correct.
 

@@ -22,9 +22,9 @@ Preconditions:
 
 - **Migrate from empty.** Read the launch output. It has `All migrations have been successfully applied.` Then run `$V sql "select migration_name, finished_at is not null as done from _prisma_migrations" --name database-setup--migrations`. Each row has `done` = `t`.
 - **Migrate status.** Run `$V exec --name database-setup--migrate-status -- npx prisma migrate status`. The output has `Database schema is up to date!`.
-- **Seed counts.** Run `$V sql "select (select count(*) from customers) c, (select count(*) from transactions) t, (select count(*) from tickets) k, (select count(*) from policies) p" --name database-setup--seed-counts`. The row is `4 | 7 | 4 | 3`.
-- **Reseed.** Run `$V sql "select min(created_at) from customers" --name database-setup--before-reseed`, then `$V exec --name database-setup--reseed -- npm run db:seed`, then the same query with `--name database-setup--after-reseed`. The seed prints `The seed command has been executed.`, the counts stay `4 | 7 | 4 | 3`, and the `min` timestamp is later.
-- **Reset.** The user runs this step, not the agent. Prisma refuses `migrate reset` when an AI agent starts it. Report it as skipped. To check it, the user runs `$V exec --name database-setup--reset -- npm run db:reset`, and the counts are `4 | 7 | 4 | 3` again.
+- **Seed counts.** Run `$V sql "select (select count(*) from customers) c, (select count(*) from transactions) t, (select count(*) from tickets) k, (select count(*) from policies) p" --name database-setup--seed-counts`. The row is `5 | 7 | 5 | 3`.
+- **Reseed.** Run `$V sql "select min(created_at) from customers" --name database-setup--before-reseed`, then `$V exec --name database-setup--reseed -- npm run db:seed`, then the same query with `--name database-setup--after-reseed`. The seed prints `The seed command has been executed.`, the counts stay `5 | 7 | 5 | 3`, and the `min` timestamp is later.
+- **Reset.** The user runs this step, not the agent. Prisma refuses `migrate reset` when an AI agent starts it. Report it as skipped. To check it, the user runs `$V exec --name database-setup--reset -- npm run db:reset`, and the counts are `5 | 7 | 5 | 3` again.
 
 ## Gotchas
 

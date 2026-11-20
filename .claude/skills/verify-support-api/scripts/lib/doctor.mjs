@@ -3,7 +3,7 @@ import { containerRunning, docker, getHealth, isOurNode, listenerPid } from "./p
 import { DB, gitHead, loadState } from "./state.mjs";
 
 // Row counts that prisma/seed-data.ts loads.
-const SEED_COUNTS = { customers: 4, transactions: 7, tickets: 4, policies: 3 };
+const SEED_COUNTS = { customers: 5, transactions: 7, tickets: 5, policies: 3 };
 
 function containerCheck(state) {
   return { name: "postgres container running", ok: containerRunning(state.container), detail: state.container };
