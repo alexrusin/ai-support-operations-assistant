@@ -57,7 +57,7 @@ The tests do not use that database. `npm test` starts a new Postgres container w
 | --- | --- | --- |
 | `200` | `{ "runId": "<uuid>", "output": { ...analysis } }` | The model answered |
 | `404` | `{ "statusCode": 404, "error": "Not Found", "message": "Ticket <id> not found" }` | No ticket has that ID. The model is not called |
-| `502` | `{ "statusCode": 502, "error": "Bad Gateway", "message": "The model call failed", "runId": "<uuid>" }` | The model call failed after 2 retries or the 30 second timeout |
+| `502` | `{ "statusCode": 502, "error": "Bad Gateway", "message": "The model call failed", "runId": "<uuid>" }` | The model call failed after 2 retries or the 30 second timeout, or the model output did not match the analysis schema. The reason is in the `runs` row, not in the response |
 
 The analysis object has these fields. `src/shared/schemas/ticket-analysis.ts` defines them, and the same Zod schema checks the model output and the HTTP response.
 
@@ -124,11 +124,11 @@ Every model call writes one row to the `runs` table, also when the call fails. A
 | `ticket_id` | The analyzed ticket |
 | `model` | The model ID that ran |
 | `prompt_version` | The prompt version, for example `analyze-ticket@2` |
-| `input_tokens`, `output_tokens` | Token counts from the provider. Null when the call failed |
+| `input_tokens`, `output_tokens` | Token counts from the provider. Null when the call failed. Set when the output did not match the schema |
 | `latency_ms` | Wall-clock time of the whole call, retries included |
 | `tool_calls` | Empty `[]` until the assistant has tools |
-| `output` | The analysis object. Null when the call failed. Rows from `analyze-ticket@1` have `{ "text": "..." }` |
-| `error` | The error message when the call failed |
+| `output` | The analysis object. Null when the call failed. `{ "text": "<raw model text>" }` when the output did not match the schema. Rows from `analyze-ticket@1` have `{ "text": "..." }` |
+| `error` | The error message when the call failed. `output did not match schema` when the model returned bad output |
 | `created_at` | When the row was written |
 
 To see the last runs:

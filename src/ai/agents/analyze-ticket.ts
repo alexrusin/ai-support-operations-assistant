@@ -1,12 +1,13 @@
-import { generateText, Output } from "ai";
-import type { AnalysisResult } from "../../domain/runs/record-run.js";
+import { generateText, NoObjectGeneratedError, Output } from "ai";
+import type { AnalysisResult, RunInfo } from "../../domain/runs/record-run.js";
 import { ticketAnalysisSchema } from "../../shared/schemas/ticket-analysis.js";
 import type { Model } from "../model.js";
 import * as prompt from "../prompts/analyze-ticket.js";
 
 const TIMEOUT_MS = 30_000;
 
-// Never throws for a model error. The caller records the failure as a run.
+// Never throws for a model error or for output that does not match the schema.
+// The caller records the failure as a run.
 // Latency is wall-clock time for the whole call, the SDK's 2 retries included.
 export async function analyzeTicket(
   ticket: { subject: string; body: string },
@@ -34,11 +35,27 @@ export async function analyzeTicket(
       latencyMs: elapsed(),
     };
   } catch (error) {
+    return failure(error, { ...info, latencyMs: elapsed() });
+  }
+}
+
+function failure(error: unknown, info: RunInfo): AnalysisResult {
+  // The SDK throws this when the text is not JSON or does not match the
+  // schema. Keep the text, so a developer can see what the model returned.
+  if (NoObjectGeneratedError.isInstance(error)) {
     return {
       ...info,
       ok: false,
-      error: error instanceof Error ? error.message : String(error),
-      latencyMs: elapsed(),
+      error: "output did not match schema",
+      rawText: error.text ?? "",
+      inputTokens: error.usage?.inputTokens ?? null,
+      outputTokens: error.usage?.outputTokens ?? null,
     };
   }
+
+  return {
+    ...info,
+    ok: false,
+    error: error instanceof Error ? error.message : String(error),
+  };
 }

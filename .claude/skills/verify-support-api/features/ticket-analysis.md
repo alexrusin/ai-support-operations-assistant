@@ -30,5 +30,5 @@ Preconditions:
 
 - The analyze steps call the paid OpenAI API. One call to the default model costs less than one cent. Do not loop them.
 - `--env OPENAI_API_KEY=` sets an empty value, and the config treats empty as not set. dotenv does not fill a variable that is already set, so `.env` cannot override it.
-- The `502` for a failed model call is not reachable here. `$V http` sends requests only to the launched server, and that server has a working key. Report `502` as skipped. The Vitest suite covers it with a mock model.
+- The `502` for a failed model call or for output that does not match the schema is not reachable here. `$V http` sends requests only to the launched server, and that server has a working key. Report `502` as skipped. The Vitest suite covers both with a mock model.
 - The field values can change on each call. Check that each value is in its list, not that it is a given value.

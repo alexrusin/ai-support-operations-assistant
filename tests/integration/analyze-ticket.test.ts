@@ -16,13 +16,15 @@ const MOCK_ANALYSIS = {
 };
 const ticketId = SEED_IDS.duplicateCharge.ticket;
 
-const model = new MockLanguageModelV4({
+// A model that answers with the given text and fixed token counts.
+function textModel(text: string) {
+  return new MockLanguageModelV4({
   modelId: "mock-model",
   doGenerate: async () => {
     // A real call takes time. Without a wait the latency can round to 0 ms.
     await sleep(5);
     return {
-      content: [{ type: "text", text: JSON.stringify(MOCK_ANALYSIS) }],
+      content: [{ type: "text", text }],
       finishReason: { unified: "stop", raw: "stop" },
       usage: {
         inputTokens: { total: 42, noCache: 42, cacheRead: 0, cacheWrite: 0 },
@@ -32,6 +34,13 @@ const model = new MockLanguageModelV4({
     };
   },
 });
+}
+
+const model = textModel(JSON.stringify(MOCK_ANALYSIS));
+
+// Valid JSON, but "refund" is not a category and fields are missing.
+const BAD_OUTPUT = JSON.stringify({ category: "refund", severity: "medium" });
+const badOutputModel = textModel(BAD_OUTPUT);
 
 const failingModel = new MockLanguageModelV4({
   modelId: "mock-model",
@@ -128,6 +137,35 @@ describe("POST /tickets/:id/analyze when the model call fails", () => {
       outputTokens: null,
       output: null,
       error: "provider is down",
+    });
+    expect(run.latencyMs).toBeGreaterThan(0);
+  });
+});
+
+describe("POST /tickets/:id/analyze when the output does not match the schema", () => {
+  const ctx = setupApp(badOutputModel);
+
+  it("returns 502 and records the error and the raw text", async () => {
+    const res = await analyze(ctx.app, ticketId);
+
+    expect(res.statusCode).toBe(502);
+    const body = res.json<{ runId: string }>();
+    expect(body).toEqual({
+      statusCode: 502,
+      error: "Bad Gateway",
+      message: "The model call failed",
+      runId: expect.any(String),
+    });
+
+    const run = await ctx.db.run.findUniqueOrThrow({ where: { id: body.runId } });
+    expect(run).toMatchObject({
+      ticketId,
+      model: "mock-model",
+      promptVersion: "analyze-ticket@2",
+      inputTokens: 42,
+      outputTokens: 17,
+      output: { text: BAD_OUTPUT },
+      error: "output did not match schema",
     });
     expect(run.latencyMs).toBeGreaterThan(0);
   });
