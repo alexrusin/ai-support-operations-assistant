@@ -1,8 +1,20 @@
 @baseUrl = http://localhost:3000
 
-### Analyze a seed ticket (duplicate charge). Calls the real model and writes a runs row.
+### Analyze a seed ticket (duplicate charge). Calls the real model, returns the analysis object and writes a runs row.
 POST {{baseUrl}}/tickets/tkt_duplicate/analyze
 Accept: application/json
+
+# Example 200 body. The field values can change on each call.
+# {
+#   "runId": "<uuid>",
+#   "output": {
+#     "category": "billing",
+#     "severity": "medium",
+#     "summary": "The customer was charged two times for the Pro plan and wants one refund.",
+#     "recommendedAction": "investigate_payment_history",
+#     "requiresHumanApproval": true
+#   }
+# }
 
 ### Unknown ticket. Returns 404 and writes no runs row.
 POST {{baseUrl}}/tickets/tkt_unknown/analyze

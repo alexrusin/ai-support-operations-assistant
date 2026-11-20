@@ -1,5 +1,6 @@
-import { generateText } from "ai";
+import { generateText, Output } from "ai";
 import type { AnalysisResult } from "../../domain/runs/record-run.js";
+import { ticketAnalysisSchema } from "../../shared/schemas/ticket-analysis.js";
 import type { Model } from "../model.js";
 import * as prompt from "../prompts/analyze-ticket.js";
 
@@ -20,13 +21,14 @@ export async function analyzeTicket(
       model,
       system: prompt.system,
       prompt: prompt.buildPrompt(ticket),
+      output: Output.object({ schema: ticketAnalysisSchema }),
       abortSignal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
     return {
       ...info,
       ok: true,
-      text: result.text,
+      analysis: result.output,
       inputTokens: result.totalUsage.inputTokens ?? null,
       outputTokens: result.totalUsage.outputTokens ?? null,
       latencyMs: elapsed(),

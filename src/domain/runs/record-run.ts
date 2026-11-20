@@ -1,4 +1,5 @@
 import type { Database } from "../../infrastructure/database/client.js";
+import type { TicketAnalysis } from "../../shared/schemas/ticket-analysis.js";
 
 interface RunInfo {
   model: string;
@@ -7,7 +8,7 @@ interface RunInfo {
 }
 
 export type AnalysisResult =
-  | (RunInfo & { ok: true; text: string; inputTokens: number | null; outputTokens: number | null })
+  | (RunInfo & { ok: true; analysis: TicketAnalysis; inputTokens: number | null; outputTokens: number | null })
   | (RunInfo & { ok: false; error: string });
 
 // Writes one runs row for every model call. A failed call keeps output and
@@ -29,7 +30,7 @@ export function recordRun(db: Database, ticketId: string, result: AnalysisResult
       ...base,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
-      output: { text: result.text },
+      output: result.analysis,
     },
   });
 }

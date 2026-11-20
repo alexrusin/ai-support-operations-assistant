@@ -7,7 +7,13 @@ import type { Model } from "../../src/ai/model.js";
 import { buildApp } from "../../src/app.js";
 import { createPrismaClient, type Database } from "../../src/infrastructure/database/client.js";
 
-const MOCK_TEXT = "The customer was charged two times and wants one refund.";
+const MOCK_ANALYSIS = {
+  category: "billing",
+  severity: "medium",
+  summary: "The customer was charged two times and wants one refund.",
+  recommendedAction: "investigate_payment_history",
+  requiresHumanApproval: true,
+};
 const ticketId = SEED_IDS.duplicateCharge.ticket;
 
 const model = new MockLanguageModelV4({
@@ -16,7 +22,7 @@ const model = new MockLanguageModelV4({
     // A real call takes time. Without a wait the latency can round to 0 ms.
     await sleep(5);
     return {
-      content: [{ type: "text", text: MOCK_TEXT }],
+      content: [{ type: "text", text: JSON.stringify(MOCK_ANALYSIS) }],
       finishReason: { unified: "stop", raw: "stop" },
       usage: {
         inputTokens: { total: 42, noCache: 42, cacheRead: 0, cacheWrite: 0 },
@@ -64,18 +70,18 @@ describe("POST /tickets/:id/analyze", () => {
     const res = await analyze(ctx.app, ticketId);
 
     expect(res.statusCode).toBe(200);
-    const body = res.json<{ runId: string; output: { text: string } }>();
-    expect(body.output).toEqual({ text: MOCK_TEXT });
+    const body = res.json<{ runId: string; output: unknown }>();
+    expect(body.output).toEqual(MOCK_ANALYSIS);
 
     const run = await ctx.db.run.findUniqueOrThrow({ where: { id: body.runId } });
     expect(run).toMatchObject({
       ticketId,
       model: "mock-model",
-      promptVersion: "analyze-ticket@1",
+      promptVersion: "analyze-ticket@2",
       inputTokens: 42,
       outputTokens: 17,
       toolCalls: [],
-      output: { text: MOCK_TEXT },
+      output: MOCK_ANALYSIS,
       error: null,
     });
     expect(run.latencyMs).toBeGreaterThan(0);
@@ -117,7 +123,7 @@ describe("POST /tickets/:id/analyze when the model call fails", () => {
     expect(run).toMatchObject({
       ticketId,
       model: "mock-model",
-      promptVersion: "analyze-ticket@1",
+      promptVersion: "analyze-ticket@2",
       inputTokens: null,
       outputTokens: null,
       output: null,

@@ -51,13 +51,38 @@ The tests do not use that database. `npm test` starts a new Postgres container w
 
 `GET /health` returns `200` and `{ "status": "ok" }`.
 
-`POST /tickets/:id/analyze` sends the ticket subject and body to the model and waits for the answer. It has no request body.
+`POST /tickets/:id/analyze` sends the ticket subject and body to the model and returns a validated analysis. It has no request body.
 
 | Status | Body | When |
 | --- | --- | --- |
-| `200` | `{ "runId": "<uuid>", "output": { "text": "..." } }` | The model answered |
+| `200` | `{ "runId": "<uuid>", "output": { ...analysis } }` | The model answered |
 | `404` | `{ "statusCode": 404, "error": "Not Found", "message": "Ticket <id> not found" }` | No ticket has that ID. The model is not called |
 | `502` | `{ "statusCode": 502, "error": "Bad Gateway", "message": "The model call failed", "runId": "<uuid>" }` | The model call failed after 2 retries or the 30 second timeout |
+
+The analysis object has these fields. `src/shared/schemas/ticket-analysis.ts` defines them, and the same Zod schema checks the model output and the HTTP response.
+
+| Field | Values |
+| --- | --- |
+| `category` | `billing`, `account`, `security`, `technical`, `other` |
+| `severity` | `low`, `medium`, `high` |
+| `summary` | One sentence |
+| `recommendedAction` | `investigate_payment_history`, `propose_refund`, `explain_policy`, `escalate`, `no_action` |
+| `requiresHumanApproval` | `true` when the ticket can lead to a refund or a credit. The model sets it. Code does not act on it yet |
+
+Example:
+
+```json
+{
+  "runId": "3f0c...",
+  "output": {
+    "category": "billing",
+    "severity": "medium",
+    "summary": "The customer was charged two times for the Pro plan and wants one refund.",
+    "recommendedAction": "investigate_payment_history",
+    "requiresHumanApproval": true
+  }
+}
+```
 
 Try it with `tkt_duplicate` from the seed data. One call to the default model costs less than one cent.
 
@@ -98,11 +123,11 @@ Every model call writes one row to the `runs` table, also when the call fails. A
 | `id` | UUID. The `runId` in the response |
 | `ticket_id` | The analyzed ticket |
 | `model` | The model ID that ran |
-| `prompt_version` | The prompt version, for example `analyze-ticket@1` |
+| `prompt_version` | The prompt version, for example `analyze-ticket@2` |
 | `input_tokens`, `output_tokens` | Token counts from the provider. Null when the call failed |
 | `latency_ms` | Wall-clock time of the whole call, retries included |
 | `tool_calls` | Empty `[]` until the assistant has tools |
-| `output` | `{ "text": "..." }`. Null when the call failed |
+| `output` | The analysis object. Null when the call failed. Rows from `analyze-ticket@1` have `{ "text": "..." }` |
 | `error` | The error message when the call failed |
 | `created_at` | When the row was written |
 
