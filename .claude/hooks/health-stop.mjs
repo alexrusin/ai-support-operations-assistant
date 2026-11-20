@@ -46,6 +46,7 @@ if (!unused.ok) problems.push(`Unused code or packages (knip):\n${unused.output}
 const knownViolations = ".dependency-cruiser-known-violations.json";
 const deps = runTool("dependency-cruiser", "depcruise", [
   "src",
+  "evals",
   "--config",
   ".dependency-cruiser.cjs",
   "--output-type",

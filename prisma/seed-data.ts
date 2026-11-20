@@ -100,7 +100,8 @@ const transactions = [
   { ...monthly, id: ids.noDuplicate.currentRenewal, customerId: ids.noDuplicate.customer, type: "charge", status: "succeeded", externalId: "ch_sim_4002", createdAt: daysAgo(5) },
 ] as const;
 
-const tickets = [
+// Exported for the eval runner, which reads the ticket text without a database.
+export const tickets = [
   { id: ids.duplicateCharge.ticket, customerId: ids.duplicateCharge.customer, subject: "Charged twice", body: "I was charged twice this month for my Pro plan. Please fix this." },
   { id: ids.alreadyRefunded.ticket, customerId: ids.alreadyRefunded.customer, subject: "Refund request", body: "I want a refund for my last Pro plan payment of $49." },
   { id: ids.aboveLimit.ticket, customerId: ids.aboveLimit.customer, subject: "Cancel and refund", body: "We do not use the product. Please refund the full $1,200 annual payment." },

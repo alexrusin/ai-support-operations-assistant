@@ -18,6 +18,7 @@
   },
   "include": [
     "src",
+    "evals",
     "tests",
     "prisma",
     "prisma.config.ts",

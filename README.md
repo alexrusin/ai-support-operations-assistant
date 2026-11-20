@@ -33,6 +33,7 @@ The tests do not use that database. `npm test` starts a new Postgres container w
 | `npm run dev` | Starts the API with reload on file changes |
 | `npm test` | Runs the tests once, on a temporary Postgres container |
 | `npm run test:live` | Runs the live tests, which call the real OpenAI model. Skipped without a key |
+| `npm run eval` | Runs the eval scenarios against the real OpenAI model and prints a score. Needs a key |
 | `npm run typecheck` | Checks types without a build |
 | `npm run build` | Compiles to `dist/` |
 | `npm start` | Runs the compiled server |
@@ -45,7 +46,31 @@ The tests do not use that database. `npm test` starts a new Postgres container w
 
 ## CI
 
-`.github/workflows/ci.yml` runs on each pull request and on each push to `main`. It runs lint, typecheck, the three code health checks, the tests and the build. The tests use the Docker on the GitHub runner for Testcontainers.
+`.github/workflows/ci.yml` runs on each pull request and on each push to `main`. It runs lint, typecheck, the three code health checks, the tests and the build. The tests use the Docker on the GitHub runner for Testcontainers. CI does not run `npm run eval` or `npm run test:live`, so it makes no paid model calls.
+
+## Evals
+
+`npm run eval` sends each seed ticket in `evals/scenarios/` to the real model, one time each. Then code compares four fields of each analysis with the expected values: `category`, `severity`, `recommendedAction` and `requiresHumanApproval`. It uses exact match. `summary` is not scored. A failed call or bad output fails all four fields.
+
+The eval calls the agent function directly. It needs `OPENAI_API_KEY`, but no database, no Docker and no running server. One run makes one paid call for each scenario.
+
+The output has pass or fail for each field of each scenario, the accuracy of each field and a total score (passed fields divided by all fields):
+
+```text
+Model gpt-5.4-mini, prompt analyze-ticket@2, 4 scenarios
+
+scenario          category  severity           recommendedAction  requiresHumanApproval
+----------------  --------  -----------------  -----------------  ---------------------
+duplicate-charge  pass      pass               pass               pass
+already-refunded  pass      FAIL (got medium)  pass               pass
+...
+
+Total score: 94%
+```
+
+The exit code is `0` when all scenarios ran, whatever the score is. A low score is a measurement, not a crash. The exit code is not `0` when the key is missing or the runner crashes.
+
+To add a scenario, add a file to `evals/scenarios/` and list it in `evals/scenarios/index.ts`. A scenario refers to a seed ticket by its `SEED_IDS` ID. When you change the prompt text, change the prompt version too, so that two eval runs can be compared.
 
 ## Endpoints
 
