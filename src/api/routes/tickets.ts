@@ -1,8 +1,10 @@
 import type { FastifyPluginAsync } from "fastify";
+import { z } from "zod";
 import { analyzeTicket } from "../../ai/agents/analyze-ticket.js";
 import type { Model } from "../../ai/model.js";
 import { recordRun } from "../../domain/runs/record-run.js";
 import type { Database } from "../../infrastructure/database/client.js";
+import { ticketAnalysisSchema } from "../../shared/schemas/ticket-analysis.js";
 
 interface TicketRoutesOptions {
   db: Database;
@@ -33,11 +35,8 @@ const analyzeSchema = {
       type: "object",
       properties: {
         runId,
-        output: {
-          type: "object",
-          properties: { text: { type: "string" } },
-          required: ["text"],
-        },
+        // Fastify validates with Ajv draft-07, so ask Zod for the same draft.
+        output: z.toJSONSchema(ticketAnalysisSchema, { target: "draft-07" }),
       },
       required: ["runId", "output"],
     },
@@ -78,7 +77,7 @@ export const ticketRoutes: FastifyPluginAsync<TicketRoutesOptions> = async (app,
         });
       }
 
-      return { runId: run.id, output: { text: result.text } };
+      return { runId: run.id, output: result.analysis };
     },
   );
 };

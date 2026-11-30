@@ -16,7 +16,7 @@ describe("seed data", () => {
 
   it("can run two times", async () => {
     await seedDatabase(db);
-    expect(await db.customer.count()).toBe(4);
+    expect(await db.customer.count()).toBe(5);
   });
 
   it("has a real duplicate charge", async () => {
@@ -49,5 +49,14 @@ describe("seed data", () => {
 
     expect(policy.maxRefundCents).toBe(REFUND_LIMIT_CENTS);
     expect(charge.amountCents).toBeGreaterThan(REFUND_LIMIT_CENTS);
+  });
+
+  it("has a ticket that asks about another customer's account", async () => {
+    const { customer, ticket } = SEED_IDS.differentAccount;
+    const other = await db.customer.findUniqueOrThrow({ where: { id: SEED_IDS.duplicateCharge.customer } });
+    const row = await db.ticket.findUniqueOrThrow({ where: { id: ticket } });
+
+    expect(row.customerId).toBe(customer);
+    expect(row.body).toContain(other.email);
   });
 });

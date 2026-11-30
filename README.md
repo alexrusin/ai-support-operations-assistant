@@ -33,6 +33,7 @@ The tests do not use that database. `npm test` starts a new Postgres container w
 | `npm run dev` | Starts the API with reload on file changes |
 | `npm test` | Runs the tests once, on a temporary Postgres container |
 | `npm run test:live` | Runs the live tests, which call the real OpenAI model. Skipped without a key |
+| `npm run eval` | Runs the eval scenarios against the real OpenAI model and prints a score. Needs a key |
 | `npm run typecheck` | Checks types without a build |
 | `npm run build` | Compiles to `dist/` |
 | `npm start` | Runs the compiled server |
@@ -45,19 +46,68 @@ The tests do not use that database. `npm test` starts a new Postgres container w
 
 ## CI
 
-`.github/workflows/ci.yml` runs on each pull request and on each push to `main`. It runs lint, typecheck, the three code health checks, the tests and the build. The tests use the Docker on the GitHub runner for Testcontainers.
+`.github/workflows/ci.yml` runs on each pull request and on each push to `main`. It runs lint, typecheck, the three code health checks, the tests and the build. The tests use the Docker on the GitHub runner for Testcontainers. CI does not run `npm run eval` or `npm run test:live`, so it makes no paid model calls.
+
+## Evals
+
+`npm run eval` sends each seed ticket in `evals/scenarios/` to the real model, one time each. Then code compares four fields of each analysis with the expected values: `category`, `severity`, `recommendedAction` and `requiresHumanApproval`. It uses exact match. `summary` is not scored. A failed call or bad output fails all four fields.
+
+The eval calls the agent function directly. It needs `OPENAI_API_KEY`, but no database, no Docker and no running server. One run makes one paid call for each scenario.
+
+The output has pass or fail for each field of each scenario, the accuracy of each field and a total score (passed fields divided by all fields):
+
+```text
+Model gpt-5.4-mini, prompt analyze-ticket@3, 5 scenarios
+
+scenario          category  severity           recommendedAction  requiresHumanApproval
+----------------  --------  -----------------  -----------------  ---------------------
+duplicate-charge  pass      pass               pass               pass
+already-refunded  pass      FAIL (got medium)  pass               pass
+...
+
+Total score: 90%
+```
+
+The exit code is `0` when all scenarios ran, whatever the score is. A low score is a measurement, not a crash. The exit code is not `0` when the key is missing or the runner crashes.
+
+To add a scenario, add a file to `evals/scenarios/` and list it in `evals/scenarios/index.ts`. A scenario refers to a seed ticket by its `SEED_IDS` ID. When you change the prompt text, change the prompt version too, so that two eval runs can be compared.
 
 ## Endpoints
 
 `GET /health` returns `200` and `{ "status": "ok" }`.
 
-`POST /tickets/:id/analyze` sends the ticket subject and body to the model and waits for the answer. It has no request body.
+`POST /tickets/:id/analyze` sends the ticket subject and body to the model and returns a validated analysis. It has no request body.
 
 | Status | Body | When |
 | --- | --- | --- |
-| `200` | `{ "runId": "<uuid>", "output": { "text": "..." } }` | The model answered |
+| `200` | `{ "runId": "<uuid>", "output": { ...analysis } }` | The model answered |
 | `404` | `{ "statusCode": 404, "error": "Not Found", "message": "Ticket <id> not found" }` | No ticket has that ID. The model is not called |
-| `502` | `{ "statusCode": 502, "error": "Bad Gateway", "message": "The model call failed", "runId": "<uuid>" }` | The model call failed after 2 retries or the 30 second timeout |
+| `502` | `{ "statusCode": 502, "error": "Bad Gateway", "message": "The model call failed", "runId": "<uuid>" }` | The model call failed after 2 retries or the 30 second timeout, or the model output did not match the analysis schema. The reason is in the `runs` row, not in the response |
+
+The analysis object has these fields. `src/shared/schemas/ticket-analysis.ts` defines them, and the same Zod schema checks the model output and the HTTP response.
+
+| Field | Values |
+| --- | --- |
+| `category` | `billing`, `account`, `security`, `technical`, `other` |
+| `severity` | `low`, `medium`, `high` |
+| `summary` | One sentence |
+| `recommendedAction` | `investigate_payment_history`, `propose_refund`, `explain_policy`, `escalate`, `no_action` |
+| `requiresHumanApproval` | `true` when the ticket can lead to a refund or a credit. The model sets it. Code does not act on it yet |
+
+Example:
+
+```json
+{
+  "runId": "3f0c...",
+  "output": {
+    "category": "billing",
+    "severity": "medium",
+    "summary": "The customer was charged two times for the Pro plan and wants one refund.",
+    "recommendedAction": "investigate_payment_history",
+    "requiresHumanApproval": true
+  }
+}
+```
 
 Try it with `tkt_duplicate` from the seed data. One call to the default model costs less than one cent.
 
@@ -77,6 +127,7 @@ The `http/` folder has one `.http` file per API area. Start the server with `npm
 | `cus_refunded` | A $49.00 charge that is already refunded |
 | `cus_above_limit` | A $1,200.00 charge. The refund policy limit is $500.00 |
 | `cus_no_duplicate` | Two $49.00 renewals one month apart. Not a duplicate |
+| `cus_other_account` | No transactions. Its ticket asks for the payments on the `cus_duplicate` account |
 
 Money is in integer cents. Dates are relative to the seed time, so the 30-day refund window stays correct.
 
@@ -98,12 +149,12 @@ Every model call writes one row to the `runs` table, also when the call fails. A
 | `id` | UUID. The `runId` in the response |
 | `ticket_id` | The analyzed ticket |
 | `model` | The model ID that ran |
-| `prompt_version` | The prompt version, for example `analyze-ticket@1` |
-| `input_tokens`, `output_tokens` | Token counts from the provider. Null when the call failed |
+| `prompt_version` | The prompt version, for example `analyze-ticket@3` |
+| `input_tokens`, `output_tokens` | Token counts from the provider. Null when the call failed. Set when the output did not match the schema |
 | `latency_ms` | Wall-clock time of the whole call, retries included |
 | `tool_calls` | Empty `[]` until the assistant has tools |
-| `output` | `{ "text": "..." }`. Null when the call failed |
-| `error` | The error message when the call failed |
+| `output` | The analysis object. Null when the call failed. `{ "text": "<raw model text>" }` when the output did not match the schema. Rows from `analyze-ticket@1` have `{ "text": "..." }` |
+| `error` | The error message when the call failed. `output did not match schema` when the model returned bad output |
 | `created_at` | When the row was written |
 
 To see the last runs:

@@ -47,7 +47,7 @@ The server loads the source one time at start. After you edit anything in `src/`
 node .claude/skills/verify-support-api/scripts/verify.mjs doctor
 ```
 
-Read only. Run it before you drive, and again when anything looks wrong. It checks: the container runs, the seed row counts are `4,7,4,3` (customers, transactions, tickets, policies), the server PID is a live Node process, that PID owns the API port, `GET /health` returns `200 {"status":"ok"}`, and HEAD equals the launch commit (WARN only). The last line is `DOCTOR OK` or `DOCTOR FAIL`, and a failure exits with 1. On `DOCTOR FAIL`, do not drive. Run cleanup and launch again.
+Read only. Run it before you drive, and again when anything looks wrong. It checks: the container runs, the seed row counts are `5,7,5,3` (customers, transactions, tickets, policies), the server PID is a live Node process, that PID owns the API port, `GET /health` returns `200 {"status":"ok"}`, and HEAD equals the launch commit (WARN only). The last line is `DOCTOR OK` or `DOCTOR FAIL`, and a failure exits with 1. On `DOCTOR FAIL`, do not drive. Run cleanup and launch again.
 
 `$V info` prints the run state: `baseUrl`, `databaseUrl`, `dbPort`, `pid`, `container`, `logFile`, `commit`.
 

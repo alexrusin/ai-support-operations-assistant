@@ -1,17 +1,27 @@
 import type { Database } from "../../infrastructure/database/client.js";
+import type { TicketAnalysis } from "../../shared/schemas/ticket-analysis.js";
 
-interface RunInfo {
+export interface RunInfo {
   model: string;
   promptVersion: string;
   latencyMs: number;
 }
 
-export type AnalysisResult =
-  | (RunInfo & { ok: true; text: string; inputTokens: number | null; outputTokens: number | null })
-  | (RunInfo & { ok: false; error: string });
+interface Tokens {
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
 
-// Writes one runs row for every model call. A failed call keeps output and
-// token counts null and stores the error message.
+// A failed call has no tokens and no text. Output that does not match the
+// schema has both, so the run keeps what the model returned.
+export type AnalysisResult =
+  | (RunInfo & Tokens & { ok: true; analysis: TicketAnalysis })
+  | (RunInfo & { ok: false; error: string })
+  | (RunInfo & Tokens & { ok: false; error: string; rawText: string });
+
+// Writes one runs row for every model call. On success, output holds the
+// analysis. On failure, error holds the message, and output holds
+// { text } only when the model returned text.
 export function recordRun(db: Database, ticketId: string, result: AnalysisResult) {
   const base = {
     ticketId,
@@ -20,16 +30,28 @@ export function recordRun(db: Database, ticketId: string, result: AnalysisResult
     latencyMs: result.latencyMs,
   };
 
-  if (!result.ok) {
-    return db.run.create({ data: { ...base, error: result.error } });
+  if (result.ok) {
+    return db.run.create({
+      data: {
+        ...base,
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+        output: result.analysis,
+      },
+    });
   }
 
-  return db.run.create({
-    data: {
-      ...base,
-      inputTokens: result.inputTokens,
-      outputTokens: result.outputTokens,
-      output: { text: result.text },
-    },
-  });
+  if ("rawText" in result) {
+    return db.run.create({
+      data: {
+        ...base,
+        inputTokens: result.inputTokens,
+        outputTokens: result.outputTokens,
+        output: { text: result.rawText },
+        error: result.error,
+      },
+    });
+  }
+
+  return db.run.create({ data: { ...base, error: result.error } });
 }

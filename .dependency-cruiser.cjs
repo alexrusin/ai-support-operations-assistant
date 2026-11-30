@@ -61,6 +61,15 @@ module.exports = {
       to: { path: "^src/", pathNot: "^src/shared/" },
     },
     {
+      name: "src-not-to-evals",
+      severity: "error",
+      comment:
+        "evals/ measures the application from the outside. It can import " +
+        "src and the seed data, but src must never import evals.",
+      from: { path: "^src/" },
+      to: { path: "^evals/" },
+    },
+    {
       name: "not-to-test",
       severity: "error",
       comment: "App code must not import test files or test helpers.",
