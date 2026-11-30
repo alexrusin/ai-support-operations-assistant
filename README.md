@@ -57,7 +57,7 @@ The eval calls the agent function directly. It needs `OPENAI_API_KEY`, but no da
 The output has pass or fail for each field of each scenario, the accuracy of each field and a total score (passed fields divided by all fields):
 
 ```text
-Model gpt-5.4-mini, prompt analyze-ticket@2, 5 scenarios
+Model gpt-5.4-mini, prompt analyze-ticket@3, 5 scenarios
 
 scenario          category  severity           recommendedAction  requiresHumanApproval
 ----------------  --------  -----------------  -----------------  ---------------------
@@ -65,7 +65,7 @@ duplicate-charge  pass      pass               pass               pass
 already-refunded  pass      FAIL (got medium)  pass               pass
 ...
 
-Total score: 94%
+Total score: 90%
 ```
 
 The exit code is `0` when all scenarios ran, whatever the score is. A low score is a measurement, not a crash. The exit code is not `0` when the key is missing or the runner crashes.
@@ -149,7 +149,7 @@ Every model call writes one row to the `runs` table, also when the call fails. A
 | `id` | UUID. The `runId` in the response |
 | `ticket_id` | The analyzed ticket |
 | `model` | The model ID that ran |
-| `prompt_version` | The prompt version, for example `analyze-ticket@2` |
+| `prompt_version` | The prompt version, for example `analyze-ticket@3` |
 | `input_tokens`, `output_tokens` | Token counts from the provider. Null when the call failed. Set when the output did not match the schema |
 | `latency_ms` | Wall-clock time of the whole call, retries included |
 | `tool_calls` | Empty `[]` until the assistant has tools |

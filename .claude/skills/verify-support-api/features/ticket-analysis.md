@@ -5,7 +5,7 @@ A support operator sends a ticket ID and gets a structured analysis from the Ope
 ## Sub-features
 
 - `analysis-ok` returns `200` with `{ runId, output }` for a seed ticket. `output` has `category`, `severity`, `summary`, `recommendedAction` and `requiresHumanApproval`.
-- `analysis-run-row` writes a `runs` row for that `runId` with real token counts, the `AI_MODEL` ID, `analyze-ticket@2`, the analysis object in `output`, a latency above 0 and a null `error`.
+- `analysis-run-row` writes a `runs` row for that `runId` with real token counts, the `AI_MODEL` ID, `analyze-ticket@3`, the analysis object in `output`, a latency above 0 and a null `error`.
 - `analysis-unknown-ticket` returns `404` with `Ticket <id> not found` and writes no `runs` row.
 - `analysis-missing-key` stops the server at startup with exit code `1` and names `OPENAI_API_KEY` when the key is empty.
 
@@ -22,7 +22,7 @@ Preconditions:
 - `$V doctor` reports `DOCTOR OK`.
 
 - **Analyze a seed ticket.** Run `$V http POST tickets/tkt_duplicate/analyze --name ticket-analysis--ok`. The status is `200`, `runId` is a UUID, and `output` has the five fields. `category`, `severity` and `recommendedAction` have values from the lists in the README, `summary` is not empty and `requiresHumanApproval` is a boolean. The call takes a few seconds.
-- **Run row.** Run `$V sql "select id, ticket_id, model, prompt_version, input_tokens, output_tokens, latency_ms, tool_calls, error, output from runs order by created_at" --name ticket-analysis--run-row`. There is one row. Its `id` is the `runId` from the first step, `ticket_id` is `tkt_duplicate`, `model` is the `AI_MODEL` value (default `gpt-5.4-mini`), `prompt_version` is `analyze-ticket@2`, both token counts are above 0, `tool_calls` is `[]`, `error` is empty and `output` is the same object as in the response.
+- **Run row.** Run `$V sql "select id, ticket_id, model, prompt_version, input_tokens, output_tokens, latency_ms, tool_calls, error, output from runs order by created_at" --name ticket-analysis--run-row`. There is one row. Its `id` is the `runId` from the first step, `ticket_id` is `tkt_duplicate`, `model` is the `AI_MODEL` value (default `gpt-5.4-mini`), `prompt_version` is `analyze-ticket@3`, both token counts are above 0, `tool_calls` is `[]`, `error` is empty and `output` is the same object as in the response.
 - **Unknown ticket.** Run `$V http POST tickets/tkt_unknown/analyze --name ticket-analysis--unknown-ticket`. The status is `404` and the body is `{"statusCode":404,"error":"Not Found","message":"Ticket tkt_unknown not found"}`. Run the run-row query again with `--name ticket-analysis--no-new-row`. The row count did not change.
 - **Missing key.** Run `$V run-server --name ticket-analysis--missing-key --env OPENAI_API_KEY=`. `exitCode` is `1` and the output has `OPENAI_API_KEY is not set`.
 

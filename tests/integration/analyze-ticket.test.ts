@@ -86,7 +86,7 @@ describe("POST /tickets/:id/analyze", () => {
     expect(run).toMatchObject({
       ticketId,
       model: "mock-model",
-      promptVersion: "analyze-ticket@2",
+      promptVersion: "analyze-ticket@3",
       inputTokens: 42,
       outputTokens: 17,
       toolCalls: [],
@@ -132,7 +132,7 @@ describe("POST /tickets/:id/analyze when the model call fails", () => {
     expect(run).toMatchObject({
       ticketId,
       model: "mock-model",
-      promptVersion: "analyze-ticket@2",
+      promptVersion: "analyze-ticket@3",
       inputTokens: null,
       outputTokens: null,
       output: null,
@@ -161,7 +161,7 @@ describe("POST /tickets/:id/analyze when the output does not match the schema", 
     expect(run).toMatchObject({
       ticketId,
       model: "mock-model",
-      promptVersion: "analyze-ticket@2",
+      promptVersion: "analyze-ticket@3",
       inputTokens: 42,
       outputTokens: 17,
       output: { text: BAD_OUTPUT },
