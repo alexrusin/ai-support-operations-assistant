@@ -12,3 +12,6 @@ src/generated/
 
 # Verify skill runs and evidence (.claude/skills/verify-support-api)
 .verify/
+
+# Local video scripts, not tracked
+docs/scripts/
