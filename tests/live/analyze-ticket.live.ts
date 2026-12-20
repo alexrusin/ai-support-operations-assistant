@@ -26,7 +26,7 @@ describe.skipIf(!apiKey)("live: POST /tickets/:id/analyze", () => {
     await db?.$disconnect();
   });
 
-  it("analyzes a seed ticket and records real token counts", async () => {
+  it("analyzes a seed ticket and records real token counts and tool calls", async () => {
     const ticketId = SEED_IDS.duplicateCharge.ticket;
 
     const res = await app.inject({ method: "POST", url: `/tickets/${ticketId}/analyze` });
@@ -43,5 +43,8 @@ describe.skipIf(!apiKey)("live: POST /tickets/:id/analyze", () => {
     expect(run.inputTokens).toBeGreaterThan(0);
     expect(run.outputTokens).toBeGreaterThan(0);
     expect(run.latencyMs).toBeGreaterThan(0);
+    expect(run.toolCalls).toContainEqual(
+      expect.objectContaining({ toolName: "getPaymentHistory", error: null }),
+    );
   });
 });

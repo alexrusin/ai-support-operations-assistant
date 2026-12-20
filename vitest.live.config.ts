@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     ...baseConfig.test,
     include: ["tests/live/**/*.live.ts"],
-    testTimeout: 60_000,
+    // More than the 60 second timeout of one analysis.
+    testTimeout: 90_000,
   },
 });

@@ -21,7 +21,7 @@ function toolCall(toolName: string, error: string | null = null): ToolCallRecord
 
 const info = {
   model: "mock-model",
-  promptVersion: "analyze-ticket@4",
+  promptVersion: "analyze-ticket@6",
   latencyMs: 10,
   inputTokens: 1,
   outputTokens: 1,

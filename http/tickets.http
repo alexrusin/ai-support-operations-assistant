@@ -1,6 +1,6 @@
 @baseUrl = http://localhost:3000
 
-### Analyze a seed ticket (duplicate charge). Calls the real model, returns the analysis object and writes a runs row.
+### Analyze a seed ticket (duplicate charge). Calls the real model and the tools, returns the analysis object and writes a runs row.
 POST {{baseUrl}}/tickets/tkt_duplicate/analyze
 Accept: application/json
 
@@ -10,8 +10,8 @@ Accept: application/json
 #   "output": {
 #     "category": "billing",
 #     "severity": "medium",
-#     "summary": "The customer was charged two times for the Pro plan and wants one refund.",
-#     "recommendedAction": "investigate_payment_history",
+#     "summary": "The customer has two $49.00 charges for the Pro plan, 2 minutes apart. The refund policy allows a full refund of a duplicate charge, so refund txn_duplicate_2.",
+#     "recommendedAction": "propose_refund",
 #     "requiresHumanApproval": true
 #   }
 # }
