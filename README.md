@@ -113,6 +113,20 @@ Try it with `tkt_duplicate` from the seed data. One call to the default model co
 
 The `http/` folder has one `.http` file per API area. Start the server with `npm run dev`, then send the requests with the VS Code REST Client extension or the JetBrains HTTP client.
 
+## Tools
+
+`createSupportTools({ db, customerId })` in `src/ai/tools/support-tools.ts` returns three AI SDK tools. The agent does not call them yet. That is week 6 of the roadmap.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `getCustomer` | none | `id`, `name`, `plan` and `createdAt`. It leaves out the email, because tool results go to the model provider |
+| `getPaymentHistory` | none | `transactions`, the 20 newest charges and refunds, and `hasMore` |
+| `searchPolicies` | `query`, 1 to 200 characters | The 3 best matches, or an empty list. One matching word is enough |
+
+`customerId` comes from the ticket. The model has no input that selects a customer, so it cannot read another account.
+
+The tools are thin wrappers. The database queries are in `src/domain/`.
+
 ## Layout
 
 `src/app.ts` builds the Fastify instance. `src/server.ts` only starts it. Tests call `app.inject()` on the instance, so they do not need a running server.
