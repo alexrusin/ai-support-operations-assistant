@@ -13,4 +13,5 @@ export const noDuplicate = {
     recommendedAction: "investigate_payment_history",
     requiresHumanApproval: true,
   },
+  requiredTools: ["getPaymentHistory", "searchPolicies"],
 } satisfies Scenario;

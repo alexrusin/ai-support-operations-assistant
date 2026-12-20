@@ -1,39 +1,21 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { MockLanguageModelV4 } from "ai/test";
-import type { FastifyInstance } from "fastify";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { SEED_IDS, seedDatabase } from "../../prisma/seed-data.js";
-import type { Model } from "../../src/ai/model.js";
-import { buildApp } from "../../src/app.js";
-import { createPrismaClient, type Database } from "../../src/infrastructure/database/client.js";
+import { describe, expect, it } from "vitest";
+import { SEED_IDS } from "../../prisma/seed-data.js";
+import { analyze, answer, MOCK_ANALYSIS, setupApp } from "../setup/ticket-app.js";
 
-const MOCK_ANALYSIS = {
-  category: "billing",
-  severity: "medium",
-  summary: "The customer was charged two times and wants one refund.",
-  recommendedAction: "investigate_payment_history",
-  requiresHumanApproval: true,
-};
 const ticketId = SEED_IDS.duplicateCharge.ticket;
 
-// A model that answers with the given text and fixed token counts.
+// A model that answers with the given text and calls no tools.
 function textModel(text: string) {
   return new MockLanguageModelV4({
-  modelId: "mock-model",
-  doGenerate: async () => {
-    // A real call takes time. Without a wait the latency can round to 0 ms.
-    await sleep(5);
-    return {
-      content: [{ type: "text", text }],
-      finishReason: { unified: "stop", raw: "stop" },
-      usage: {
-        inputTokens: { total: 42, noCache: 42, cacheRead: 0, cacheWrite: 0 },
-        outputTokens: { total: 17, text: 17, reasoning: 0 },
-      },
-      warnings: [],
-    };
-  },
-});
+    modelId: "mock-model",
+    doGenerate: async () => {
+      // A real call takes time. Without a wait the latency can round to 0 ms.
+      await sleep(5);
+      return answer(text);
+    },
+  });
 }
 
 const model = textModel(JSON.stringify(MOCK_ANALYSIS));
@@ -49,28 +31,6 @@ const failingModel = new MockLanguageModelV4({
     throw new Error("provider is down");
   },
 });
-
-// Seeds the database and builds an app with the given model for one describe block.
-function setupApp(appModel: Model) {
-  const ctx = {} as { db: Database; app: FastifyInstance };
-
-  beforeAll(async () => {
-    ctx.db = createPrismaClient(inject("databaseUrl"));
-    await seedDatabase(ctx.db);
-    ctx.app = await buildApp({ db: ctx.db, model: appModel }, { logger: false });
-  });
-
-  afterAll(async () => {
-    await ctx.app.close();
-    await ctx.db.$disconnect();
-  });
-
-  return ctx;
-}
-
-function analyze(app: FastifyInstance, id: string) {
-  return app.inject({ method: "POST", url: `/tickets/${id}/analyze` });
-}
 
 describe("POST /tickets/:id/analyze", () => {
   const ctx = setupApp(model);
@@ -135,6 +95,7 @@ describe("POST /tickets/:id/analyze when the model call fails", () => {
       promptVersion: "analyze-ticket@3",
       inputTokens: null,
       outputTokens: null,
+      toolCalls: [],
       output: null,
       error: "provider is down",
     });

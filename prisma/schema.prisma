@@ -98,8 +98,8 @@ model Policy {
   @@map("policies")
 }
 
-// One row for each model call, success or failure. Tokens and output are
-// null when the call failed. tool_calls stays empty until the agent has tools.
+// One row for each agent run, success or failure. Tokens and tool_calls come
+// from the steps that finished, so a failed run can have them too.
 model Run {
   id            String   @id @default(uuid()) @db.Uuid
   ticketId      String   @map("ticket_id")

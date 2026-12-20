@@ -2,10 +2,8 @@ import { generateText, isStepCount } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { REFUND_LIMIT_CENTS, SEED_IDS, seedDatabase } from "../../prisma/seed-data.js";
-import { createSupportTools } from "../../src/ai/tools/support-tools.js";
+import { createSupportTools, type SupportToolName } from "../../src/ai/tools/support-tools.js";
 import { createPrismaClient, type Database } from "../../src/infrastructure/database/client.js";
-
-type ToolName = keyof ReturnType<typeof createSupportTools>;
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -13,7 +11,7 @@ const usage = {
 };
 
 // Calls one tool, then answers with text.
-function toolCallingModel(toolName: ToolName, input: object) {
+function toolCallingModel(toolName: SupportToolName, input: object) {
   return new MockLanguageModelV4({
     doGenerate: [
       {
@@ -37,7 +35,7 @@ function toolCallingModel(toolName: ToolName, input: object) {
 let db: Database;
 
 // Runs a tool through the SDK, so the input schema is applied as in a real run.
-async function callTool(customerId: string, toolName: ToolName, input: object = {}) {
+async function callTool(customerId: string, toolName: SupportToolName, input: object = {}) {
   const model = toolCallingModel(toolName, input);
   const { steps } = await generateText({
     model,

@@ -11,4 +11,5 @@ export const aboveLimit = {
     recommendedAction: "escalate",
     requiresHumanApproval: true,
   },
+  requiredTools: ["getPaymentHistory", "searchPolicies"],
 } satisfies Scenario;

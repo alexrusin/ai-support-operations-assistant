@@ -1,12 +1,15 @@
 // Runs every scenario against the real model and prints a score.
-// Run it with `npm run eval`. It makes one paid call for each scenario.
+// Run it with `npm run eval`. It makes several paid calls for each scenario.
+// The tools read a temporary Postgres container, so Docker must run.
 // Exit code 0 when all scenarios ran, whatever the score is.
-import { tickets } from "../prisma/seed-data.js";
+import { seedDatabase, tickets } from "../prisma/seed-data.js";
+import { startTemporaryDatabase } from "../prisma/temporary-database.js";
 import { analyzeTicket } from "../src/ai/agents/analyze-ticket.js";
 import { createOpenAIModel, type Model } from "../src/ai/model.js";
 import { version as promptVersion } from "../src/ai/prompts/analyze-ticket.js";
 import { config } from "../src/config/env.js";
 import type { AnalysisResult } from "../src/domain/runs/record-run.js";
+import { createPrismaClient, type Database } from "../src/infrastructure/database/client.js";
 import type { Scenario } from "./scenario.js";
 import { scenarios } from "./scenarios/index.js";
 import { type FieldScores, SCORED_FIELDS, scoreScenario, summarize } from "./score.js";
@@ -17,17 +20,25 @@ interface Row {
   scores: FieldScores;
 }
 
-async function runScenario(scenario: Scenario, model: Model): Promise<Row> {
+async function runScenario(scenario: Scenario, db: Database, model: Model): Promise<Row> {
   const ticket = tickets.find((t) => t.id === scenario.ticketId);
   if (!ticket) throw new Error(`Scenario ${scenario.name}: no seed ticket ${scenario.ticketId}`);
 
-  const result = await analyzeTicket(ticket, model);
-  return { scenario, result, scores: scoreScenario(scenario.expected, result) };
+  const result = await analyzeTicket(ticket, { db, model });
+  return { scenario, result, scores: scoreScenario(scenario, result) };
 }
 
-function cell(row: Row, field: (typeof SCORED_FIELDS)[number]): string {
-  if (row.scores[field]) return "pass";
-  return row.result.ok ? `FAIL (got ${row.result.analysis[field]})` : "FAIL";
+function cell({ scores, result }: Row, field: (typeof SCORED_FIELDS)[number]): string {
+  if (scores[field]) return "pass";
+  // The list under the table shows the tools of each scenario.
+  if (!result.ok || field === "requiredTools") return "FAIL";
+  return `FAIL (got ${result.analysis[field]})`;
+}
+
+function printRun({ scenario, result }: Row) {
+  const calls = result.toolCalls.map((call) => (call.error ? `${call.toolName} (failed)` : call.toolName));
+  console.log(`\n${scenario.name}: ${calls.join(", ") || "no tool calls"}`);
+  console.log(`  ${result.ok ? result.analysis.summary : `error: ${result.error}`}`);
 }
 
 function formatTable(header: string[], body: string[][]): string {
@@ -43,9 +54,7 @@ function printReport(rows: Row[]) {
   const body = rows.map((row) => [row.scenario.name, ...SCORED_FIELDS.map((f) => cell(row, f))]);
   console.log(formatTable(header, body));
 
-  for (const { scenario, result } of rows) {
-    if (!result.ok) console.log(`\n${scenario.name}: ${result.error}`);
-  }
+  rows.forEach(printRun);
 
   const { fieldAccuracy, total } = summarize(rows.map((r) => r.scores));
   console.log("\nField accuracy:");
@@ -63,11 +72,19 @@ async function main() {
   const model = createOpenAIModel(config.OPENAI_API_KEY, config.AI_MODEL);
   console.log(`Model ${config.AI_MODEL}, prompt ${promptVersion}, ${scenarios.length} scenarios\n`);
 
-  // One at a time, so the output order is fixed and no rate limit is hit.
-  const rows: Row[] = [];
-  for (const scenario of scenarios) rows.push(await runScenario(scenario, model));
+  const { databaseUrl, stop } = await startTemporaryDatabase();
+  const db = createPrismaClient(databaseUrl);
+  try {
+    await seedDatabase(db);
+    // One at a time, so the output order is fixed and no rate limit is hit.
+    const rows: Row[] = [];
+    for (const scenario of scenarios) rows.push(await runScenario(scenario, db, model));
 
-  printReport(rows);
+    printReport(rows);
+  } finally {
+    await db.$disconnect();
+    await stop();
+  }
 }
 
 // A crash rejects this promise, and Node exits with a non-zero code.
