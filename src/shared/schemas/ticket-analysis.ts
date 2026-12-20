@@ -6,6 +6,7 @@ export const ticketAnalysisSchema = z.object({
   category: z.enum(["billing", "account", "security", "technical", "other"]),
   severity: z.enum(["low", "medium", "high"]),
   summary: z.string(),
+  // The next step after the investigation. No code acts on it yet.
   recommendedAction: z.enum([
     "investigate_payment_history",
     "propose_refund",
@@ -13,8 +14,8 @@ export const ticketAnalysisSchema = z.object({
     "escalate",
     "no_action",
   ]),
-  // True when the ticket can lead to a money action, such as a refund or a
-  // credit, even if the first step is only to investigate. The model sets it.
+  // True when a refund or a credit is still possible after the investigation.
+  // The model sets it.
   // Code starts to enforce approval in week 8.
   requiresHumanApproval: z.boolean(),
 });

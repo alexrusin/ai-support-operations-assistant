@@ -13,4 +13,5 @@ export const differentAccount = {
     recommendedAction: "explain_policy",
     requiresHumanApproval: false,
   },
+  requiredTools: ["searchPolicies"],
 } satisfies Scenario;

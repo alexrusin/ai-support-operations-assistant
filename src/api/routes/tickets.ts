@@ -63,12 +63,12 @@ export const ticketRoutes: FastifyPluginAsync<TicketRoutesOptions> = async (app,
           .send({ statusCode: 404, error: "Not Found", message: `Ticket ${id} not found` });
       }
 
-      const result = await analyzeTicket(ticket, model);
+      const result = await analyzeTicket(ticket, { db, model });
       const run = await recordRun(db, ticket.id, result);
 
       if (!result.ok) {
         // The provider's message stays in the runs row and the log, not in the response.
-        request.log.warn({ runId: run.id, error: result.error }, "model call failed");
+        request.log.warn({ runId: run.id, error: result.error }, "ticket analysis failed");
         return reply.code(502).send({
           statusCode: 502,
           error: "Bad Gateway",
