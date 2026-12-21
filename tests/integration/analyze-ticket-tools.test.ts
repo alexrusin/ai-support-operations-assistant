@@ -1,26 +1,20 @@
+import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { SEED_IDS } from "../../prisma/seed-data.js";
 import type { Database } from "../../src/infrastructure/database/client.js";
-import { analyze, answer, callTools, MOCK_ANALYSIS, setupApp } from "../setup/ticket-app.js";
+import {
+  analyzeAndGetRun,
+  answer,
+  callTools,
+  MOCK_ANALYSIS,
+  modelWithSteps,
+  setupApp,
+} from "../setup/ticket-app.js";
 
-const { ticket: ticketId, firstCharge, secondCharge } = SEED_IDS.duplicateCharge;
+const { firstCharge, secondCharge } = SEED_IDS.duplicateCharge;
 const finalAnswer = answer(JSON.stringify(MOCK_ANALYSIS));
 const duration = expect.any(Number);
-
-type Steps = (ReturnType<typeof answer> | ReturnType<typeof callTools>)[];
-
-// Returns one step for each model call, in order.
-function modelWithSteps(steps: Steps) {
-  return new MockLanguageModelV4({ modelId: "mock-model", doGenerate: steps });
-}
-
-// Analyzes the duplicate-charge ticket and reads the run that it wrote.
-async function analyzeAndGetRun(ctx: ReturnType<typeof setupApp>) {
-  const res = await analyze(ctx.app, ticketId);
-  const { runId } = res.json<{ runId: string }>();
-  return { res, run: await ctx.db.run.findUniqueOrThrow({ where: { id: runId } }) };
-}
 
 describe("analyze with tool calls", () => {
   const ctx = setupApp(
@@ -54,6 +48,7 @@ describe("analyze with tool calls", () => {
           hasMore: false,
         },
         error: null,
+        errorCode: null,
         durationMs: duration,
       },
       {
@@ -63,6 +58,7 @@ describe("analyze with tool calls", () => {
           expect.objectContaining({ id: SEED_IDS.policies.refund }),
         ]),
         error: null,
+        errorCode: null,
         durationMs: duration,
       },
     ]);
@@ -71,9 +67,8 @@ describe("analyze with tool calls", () => {
 
 describe("analyze when a tool throws", () => {
   const model = modelWithSteps([callTools({ toolName: "getPaymentHistory" }), finalAnswer]);
-  const ctx = setupApp(
-    model,
-    (db) =>
+  const ctx = setupApp(model, {
+    wrapDb: (db) =>
       db.$extends({
         query: {
           transaction: {
@@ -83,7 +78,7 @@ describe("analyze when a tool throws", () => {
           },
         },
       }) as unknown as Database,
-  );
+  });
 
   it("records the real error and sends the model a generic one", async () => {
     const { res, run } = await analyzeAndGetRun(ctx);
@@ -96,6 +91,7 @@ describe("analyze when a tool throws", () => {
         input: {},
         output: null,
         error: "secret query detail",
+        errorCode: "failed",
         durationMs: duration,
       },
     ]);
@@ -123,7 +119,14 @@ async function expectInvalidResult({ ctx, model, toolName, issue, hidden }: Inva
   expect(res.statusCode).toBe(200);
   expect(run.error).toBeNull();
   expect(run.toolCalls).toEqual([
-    { toolName, input: {}, output: null, error: expect.any(String), durationMs: duration },
+    {
+      toolName,
+      input: {},
+      output: null,
+      error: expect.any(String),
+      errorCode: "invalid_result",
+      durationMs: duration,
+    },
   ]);
   const [call] = run.toolCalls as { error: string }[];
   expect(JSON.parse(call!.error)).toContainEqual(expect.objectContaining(issue));
@@ -135,9 +138,8 @@ async function expectInvalidResult({ ctx, model, toolName, issue, hidden }: Inva
 
 describe("analyze when a tool result has an unknown field", () => {
   const model = modelWithSteps([callTools({ toolName: "getCustomer" }), finalAnswer]);
-  const ctx = setupApp(
-    model,
-    (db) =>
+  const ctx = setupApp(model, {
+    wrapDb: (db) =>
       db.$extends({
         query: {
           customer: {
@@ -148,7 +150,7 @@ describe("analyze when a tool result has an unknown field", () => {
           },
         },
       }) as unknown as Database,
-  );
+  });
 
   it("fails the tool, records the Zod issues and continues", () =>
     expectInvalidResult({
@@ -162,9 +164,8 @@ describe("analyze when a tool result has an unknown field", () => {
 
 describe("analyze when a tool result has a wrong type", () => {
   const model = modelWithSteps([callTools({ toolName: "getPaymentHistory" }), finalAnswer]);
-  const ctx = setupApp(
-    model,
-    (db) =>
+  const ctx = setupApp(model, {
+    wrapDb: (db) =>
       db.$extends({
         query: {
           transaction: {
@@ -173,7 +174,7 @@ describe("analyze when a tool result has a wrong type", () => {
           },
         },
       }) as unknown as Database,
-  );
+  });
 
   it("fails the tool, records the Zod issues and continues", () =>
     expectInvalidResult({
@@ -206,36 +207,16 @@ describe("analyze when the tool input is invalid", () => {
         input: { query: "" },
         output: null,
         error: expect.stringContaining("searchPolicies"),
+        errorCode: "invalid_input",
         durationMs: null,
       },
       expect.objectContaining({
         toolName: "getPaymentHistory",
         error: null,
+        errorCode: null,
         durationMs: duration,
       }),
     ]);
-  });
-});
-
-describe("analyze when the model never stops calling tools", () => {
-  const model = new MockLanguageModelV4({
-    modelId: "mock-model",
-    doGenerate: async () => callTools({ toolName: "getCustomer" }),
-  });
-  const ctx = setupApp(model);
-
-  it("stops after 5 steps, returns 502 and records every call", async () => {
-    const { res, run } = await analyzeAndGetRun(ctx);
-
-    expect(res.statusCode).toBe(502);
-    expect(model.doGenerateCalls).toHaveLength(5);
-    expect(run).toMatchObject({
-      inputTokens: 5 * 42,
-      outputTokens: 5 * 17,
-      output: null,
-      error: "step limit reached",
-    });
-    expect(run.toolCalls).toHaveLength(5);
   });
 });
 
@@ -246,7 +227,15 @@ describe("analyze when the provider fails after a tool call", () => {
       modelId: "mock-model",
       doGenerate: async () => {
         calls += 1;
-        if (calls > 1) throw new Error("provider is down");
+        if (calls > 1) {
+          throw new APICallError({
+            message: "provider is down",
+            url: "https://provider.test",
+            requestBodyValues: {},
+            statusCode: 400,
+            isRetryable: false,
+          });
+        }
         return callTools({ toolName: "getPaymentHistory" });
       },
     }),
@@ -262,6 +251,7 @@ describe("analyze when the provider fails after a tool call", () => {
       toolCalls: [{ toolName: "getPaymentHistory", error: null }],
       output: null,
       error: "provider is down",
+      errorCode: "model_error",
     });
   });
 });
@@ -281,6 +271,7 @@ describe("analyze when the output is bad after a tool call", () => {
       toolCalls: [{ toolName: "getPaymentHistory", error: null }],
       output: { text: "not JSON" },
       error: "output did not match schema",
+      errorCode: "output_invalid",
     });
   });
 });

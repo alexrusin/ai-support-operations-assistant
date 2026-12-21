@@ -16,7 +16,14 @@ const scenario: Target = {
 };
 
 function toolCall(toolName: string, error: string | null = null): ToolCallRecord {
-  return { toolName, input: {}, output: error ? null : [], error, durationMs: 1 };
+  return {
+    toolName,
+    input: {},
+    output: error ? null : [],
+    error,
+    errorCode: error ? "failed" : null,
+    durationMs: 1,
+  };
 }
 
 const info = {
@@ -70,7 +77,12 @@ describe("scoreScenario", () => {
   });
 
   it("fails all fields for a failed call", () => {
-    const failed: AnalysisResult = { ...info, ok: false, error: "provider is down" };
+    const failed: AnalysisResult = {
+      ...info,
+      ok: false,
+      error: "provider is down",
+      errorCode: "model_error",
+    };
     expect(scoreScenario(scenario, failed)).toEqual(allFail);
   });
 
@@ -79,6 +91,7 @@ describe("scoreScenario", () => {
       ...info,
       ok: false,
       error: "output did not match schema",
+      errorCode: "output_invalid",
       rawText: "{}",
     };
     expect(scoreScenario(scenario, badOutput)).toEqual(allFail);

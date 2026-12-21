@@ -1,8 +1,9 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { APICallError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
 import { SEED_IDS } from "../../prisma/seed-data.js";
-import { analyze, answer, MOCK_ANALYSIS, setupApp } from "../setup/ticket-app.js";
+import { analyze, answer, hangingModel, MOCK_ANALYSIS, setupApp } from "../setup/ticket-app.js";
 
 const ticketId = SEED_IDS.duplicateCharge.ticket;
 
@@ -24,13 +25,21 @@ const model = textModel(JSON.stringify(MOCK_ANALYSIS));
 const BAD_OUTPUT = JSON.stringify({ category: "refund", severity: "medium" });
 const badOutputModel = textModel(BAD_OUTPUT);
 
-const failingModel = new MockLanguageModelV4({
-  modelId: "mock-model",
-  doGenerate: async () => {
-    await sleep(5);
-    throw new Error("provider is down");
-  },
-});
+// A model whose provider fails with the given HTTP status.
+function failingModel(statusCode: number) {
+  return new MockLanguageModelV4({
+    modelId: "mock-model",
+    doGenerate: async () => {
+      await sleep(5);
+      throw new APICallError({
+        message: "provider is down",
+        url: "https://provider.test",
+        requestBodyValues: {},
+        statusCode,
+      });
+    },
+  });
+}
 
 describe("POST /tickets/:id/analyze", () => {
   const ctx = setupApp(model);
@@ -52,6 +61,7 @@ describe("POST /tickets/:id/analyze", () => {
       toolCalls: [],
       output: MOCK_ANALYSIS,
       error: null,
+      errorCode: null,
     });
     expect(run.latencyMs).toBeGreaterThan(0);
   });
@@ -74,7 +84,7 @@ describe("POST /tickets/:id/analyze", () => {
 });
 
 describe("POST /tickets/:id/analyze when the model call fails", () => {
-  const ctx = setupApp(failingModel);
+  const ctx = setupApp(failingModel(400));
 
   it("returns 502 and records the error", async () => {
     const res = await analyze(ctx.app, ticketId);
@@ -98,6 +108,7 @@ describe("POST /tickets/:id/analyze when the model call fails", () => {
       toolCalls: [],
       output: null,
       error: "provider is down",
+      errorCode: "model_error",
     });
     expect(run.latencyMs).toBeGreaterThan(0);
   });
@@ -127,7 +138,75 @@ describe("POST /tickets/:id/analyze when the output does not match the schema", 
       outputTokens: 17,
       output: { text: BAD_OUTPUT },
       error: "output did not match schema",
+      errorCode: "output_invalid",
     });
     expect(run.latencyMs).toBeGreaterThan(0);
+  });
+});
+
+describe("POST /tickets/:id/analyze when the provider fails after the retries", () => {
+  const model = failingModel(503);
+  const ctx = setupApp(model, { limits: { maxRetries: 1 } });
+
+  it("retries, returns 502 and records a model error", async () => {
+    const res = await analyze(ctx.app, ticketId);
+
+    expect(res.statusCode).toBe(502);
+    expect(model.doGenerateCalls).toHaveLength(2);
+    const run = await ctx.db.run.findUniqueOrThrow({ where: { id: res.json<{ runId: string }>().runId } });
+    expect(run).toMatchObject({ output: null, errorCode: "model_error" });
+  });
+});
+
+describe("POST /tickets/:id/analyze when the model is too slow", () => {
+  const ctx = setupApp(hangingModel(), { limits: { stepMs: 50 } });
+
+  it("returns 504 and records a timeout", async () => {
+    const res = await analyze(ctx.app, ticketId);
+
+    expect(res.statusCode).toBe(504);
+    const body = res.json<{ runId: string }>();
+    expect(body).toEqual({
+      statusCode: 504,
+      error: "Gateway Timeout",
+      message: "The model call timed out",
+      runId: expect.any(String),
+    });
+
+    const run = await ctx.db.run.findUniqueOrThrow({ where: { id: body.runId } });
+    expect(run).toMatchObject({
+      inputTokens: null,
+      outputTokens: null,
+      toolCalls: [],
+      output: null,
+      error: expect.any(String),
+      errorCode: "timeout",
+    });
+  });
+});
+
+describe("POST /tickets/:id/analyze when the step times out between retries", () => {
+  // The provider asks for a wait that is longer than the step timeout.
+  const model = new MockLanguageModelV4({
+    modelId: "mock-model",
+    doGenerate: async () => {
+      throw new APICallError({
+        message: "rate limited",
+        url: "https://provider.test",
+        requestBodyValues: {},
+        statusCode: 429,
+        responseHeaders: { "retry-after": "30" },
+      });
+    },
+  });
+  const ctx = setupApp(model, { limits: { stepMs: 100 } });
+
+  it("returns 504 and records a timeout", async () => {
+    const res = await analyze(ctx.app, ticketId);
+
+    expect(res.statusCode).toBe(504);
+    expect(model.doGenerateCalls).toHaveLength(1);
+    const run = await ctx.db.run.findUniqueOrThrow({ where: { id: res.json<{ runId: string }>().runId } });
+    expect(run).toMatchObject({ output: null, errorCode: "timeout" });
   });
 });
