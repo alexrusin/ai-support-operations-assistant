@@ -106,6 +106,85 @@ describe("analyze when a tool throws", () => {
   });
 });
 
+// The Zod issues go to the runs row. The model gets only the generic message.
+interface InvalidResultCase {
+  ctx: ReturnType<typeof setupApp>;
+  model: MockLanguageModelV4;
+  toolName: string;
+  // A Zod issue that the runs row must have.
+  issue: object;
+  // Text that the model must not get.
+  hidden: string[];
+}
+
+async function expectInvalidResult({ ctx, model, toolName, issue, hidden }: InvalidResultCase) {
+  const { res, run } = await analyzeAndGetRun(ctx);
+
+  expect(res.statusCode).toBe(200);
+  expect(run.error).toBeNull();
+  expect(run.toolCalls).toEqual([
+    { toolName, input: {}, output: null, error: expect.any(String), durationMs: duration },
+  ]);
+  const [call] = run.toolCalls as { error: string }[];
+  expect(JSON.parse(call!.error)).toContainEqual(expect.objectContaining(issue));
+
+  const sentToModel = JSON.stringify(model.doGenerateCalls[1]!.prompt);
+  expect(sentToModel).toContain("The tool failed");
+  for (const text of hidden) expect(sentToModel).not.toContain(text);
+}
+
+describe("analyze when a tool result has an unknown field", () => {
+  const model = modelWithSteps([callTools({ toolName: "getCustomer" }), finalAnswer]);
+  const ctx = setupApp(
+    model,
+    (db) =>
+      db.$extends({
+        query: {
+          customer: {
+            findUniqueOrThrow: async ({ args, query }) => ({
+              ...(await query(args)),
+              email: "dana@example.com",
+            }),
+          },
+        },
+      }) as unknown as Database,
+  );
+
+  it("fails the tool, records the Zod issues and continues", () =>
+    expectInvalidResult({
+      ctx,
+      model,
+      toolName: "getCustomer",
+      issue: { code: "unrecognized_keys", keys: ["email"] },
+      hidden: ["dana@example.com", "unrecognized_keys"],
+    }));
+});
+
+describe("analyze when a tool result has a wrong type", () => {
+  const model = modelWithSteps([callTools({ toolName: "getPaymentHistory" }), finalAnswer]);
+  const ctx = setupApp(
+    model,
+    (db) =>
+      db.$extends({
+        query: {
+          transaction: {
+            findMany: async ({ args, query }) =>
+              (await query(args)).map((row) => ({ ...row, amountCents: String(row.amountCents) })),
+          },
+        },
+      }) as unknown as Database,
+  );
+
+  it("fails the tool, records the Zod issues and continues", () =>
+    expectInvalidResult({
+      ctx,
+      model,
+      toolName: "getPaymentHistory",
+      issue: { code: "invalid_type", path: ["transactions", 0, "amountCents"] },
+      hidden: ["invalid_type"],
+    }));
+});
+
 describe("analyze when the tool input is invalid", () => {
   const ctx = setupApp(
     modelWithSteps([

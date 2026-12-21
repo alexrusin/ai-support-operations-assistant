@@ -131,6 +131,8 @@ The `http/` folder has one `.http` file per API area. Start the server with `npm
 
 When a tool throws, the model gets "The tool failed" and the run continues. The real message goes in the `runs` row only, because a database error can contain query details.
 
+Before a result goes to the model, the tool parses it with a strict Zod schema from `src/shared/schemas/tool-results.ts`. A result with an unknown field or a wrong type is a tool error, as above, and the `runs` row gets the Zod issues as JSON. Because the schemas are strict, a query that starts to return a new field, for example an email, fails the tool and does not send the field to the provider.
+
 The tools are thin wrappers. The database queries are in `src/domain/`.
 
 ## Layout
@@ -183,7 +185,7 @@ Each entry in `tool_calls` has these fields:
 | --- | --- |
 | `toolName`, `input` | What the model asked for |
 | `output` | The full tool result. Null when the call failed |
-| `error` | The error message. Null when the call worked |
+| `error` | The error message, or the Zod issues as JSON when the result did not match its schema. Null when the call worked |
 | `durationMs` | How long the tool ran. Null when it did not run, for example because the input was invalid |
 
 A failed run keeps the calls of the steps that finished. When the timeout stops a run in the middle of a step, the calls of that step are lost.
