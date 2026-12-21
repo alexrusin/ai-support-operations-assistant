@@ -98,6 +98,18 @@ model Policy {
   @@map("policies")
 }
 
+enum RunErrorCode {
+  // The step timeout or the total timeout stopped the run.
+  timeout
+  // The provider call failed after the retries.
+  model_error
+  // The final text did not match the analysis schema.
+  output_invalid
+  unknown
+
+  @@map("run_error_code")
+}
+
 // One row for each agent run, success or failure. Tokens and tool_calls come
 // from the steps that finished, so a failed run can have them too.
 model Run {
@@ -111,6 +123,8 @@ model Run {
   toolCalls     Json     @default("[]") @map("tool_calls")
   output        Json?
   error         String?
+  // Null on success.
+  errorCode     RunErrorCode? @map("error_code")
   createdAt     DateTime @default(now()) @map("created_at")
 
   ticket Ticket @relation(fields: [ticketId], references: [id])

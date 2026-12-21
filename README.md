@@ -86,7 +86,8 @@ To add a scenario, add a file to `evals/scenarios/` and list it in `evals/scenar
 | --- | --- | --- |
 | `200` | `{ "runId": "<uuid>", "output": { ...analysis } }` | The model answered |
 | `404` | `{ "statusCode": 404, "error": "Not Found", "message": "Ticket <id> not found" }` | No ticket has that ID. The model is not called |
-| `502` | `{ "statusCode": 502, "error": "Bad Gateway", "message": "The model call failed", "runId": "<uuid>" }` | A model call failed after 2 retries, the run took more than 60 seconds, the model used all 5 steps without an answer, or the model output did not match the analysis schema. The reason is in the `runs` row, not in the response |
+| `502` | `{ "statusCode": 502, "error": "Bad Gateway", "message": "The model call failed", "runId": "<uuid>" }` | A model call failed after 2 retries, or the model output did not match the analysis schema. The reason is in the `runs` row, not in the response |
+| `504` | `{ "statusCode": 504, "error": "Gateway Timeout", "message": "The model call timed out", "runId": "<uuid>" }` | One step took more than 20 seconds, or the run took more than 60 seconds. The `runs` row has `error_code` `timeout` |
 
 The analysis object has these fields. `src/shared/schemas/ticket-analysis.ts` defines them, and the same Zod schema checks the model output and the HTTP response.
 
@@ -113,7 +114,22 @@ Example:
 }
 ```
 
-Try it with `tkt_duplicate` from the seed data. One run makes at most 5 model calls.
+Try it with `tkt_duplicate` from the seed data. One run makes at most 5 model calls, plus the retries.
+
+### Limits
+
+The limits are constants in `src/ai/agents/analyze-ticket.ts`. There are no env variables for them. Tests set shorter ones with the `limits` option of `buildApp`.
+
+| Limit | Value | When it is reached |
+| --- | --- | --- |
+| Total time | 60 s | The run fails with `504` |
+| Step time | 20 s for one model call, its retries and its tools | The run fails with `504` |
+| Tool time | 5 s | The tool call fails, and the model continues without the result |
+| Steps | 5 | Step 5 is sent with `toolChoice: "none"`, so the model must write the analysis from the data it has. The run does not fail |
+| Retries | 2 for a failed model call | The run fails with `502`. Tools are not retried, but the model can call a tool again |
+| Postgres `statement_timeout` | 5 s, set in `createPrismaClient` | Postgres stops the query. It applies to the app, the seed, the evals and the tests |
+
+The tool timeout only stops the wait in Node. The statement timeout stops the query in Postgres too.
 
 The `http/` folder has one `.http` file per API area. Start the server with `npm run dev`, then send the requests with the VS Code REST Client extension or the JetBrains HTTP client.
 
@@ -176,7 +192,8 @@ Every analysis writes one row to the `runs` table, also when it fails. A `404` f
 | `latency_ms` | Wall-clock time of the whole run, tools and retries included |
 | `tool_calls` | List of tool calls in order, or `[]`. See below |
 | `output` | The analysis object. Null when the run failed. `{ "text": "<raw model text>" }` when the output did not match the schema. Rows from `analyze-ticket@1` have `{ "text": "..." }` |
-| `error` | The error message when the run failed. `step limit reached` when the model used all 5 steps without an answer. `output did not match schema` when the model returned bad output |
+| `error` | The error message when the run failed. `output did not match schema` when the model returned bad output |
+| `error_code` | Null when the run worked. Otherwise `timeout` (the step or total timeout stopped the run), `model_error` (the provider call failed after the retries), `output_invalid` (the final text did not match the analysis schema) or `unknown`. Failed rows from before the column have `unknown` |
 | `created_at` | When the row was written |
 
 Each entry in `tool_calls` has these fields:
@@ -186,13 +203,14 @@ Each entry in `tool_calls` has these fields:
 | `toolName`, `input` | What the model asked for |
 | `output` | The full tool result. Null when the call failed |
 | `error` | The error message, or the Zod issues as JSON when the result did not match its schema. Null when the call worked |
+| `errorCode` | Null when the call worked. Otherwise `invalid_input` (the input did not match the input schema), `timeout` (the tool took more than 5 seconds), `invalid_result` (the result did not match the result schema) or `failed` (the tool threw) |
 | `durationMs` | How long the tool ran. Null when it did not run, for example because the input was invalid |
 
-A failed run keeps the calls of the steps that finished. When the timeout stops a run in the middle of a step, the calls of that step are lost.
+A failed run keeps the calls of the steps that finished. The SDK does not report a step that fails, so the row has no record of it. A slow tool ends as a tool error in a step that finishes, and a failed model call has no tool calls, so this loses little.
 
 To see the last runs:
 
 ```sql
-select id, ticket_id, model, input_tokens, output_tokens, latency_ms, error
+select id, ticket_id, model, input_tokens, output_tokens, latency_ms, error_code, error
 from runs order by created_at desc limit 10;
 ```

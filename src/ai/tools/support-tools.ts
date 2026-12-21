@@ -22,13 +22,27 @@ interface SupportToolsOptions {
 // gets a generic message. The cause keeps the real error for the runs row.
 async function checkedResult<S extends z.ZodType>(
   schema: S,
+  signal: AbortSignal | undefined,
   run: () => Promise<unknown>,
 ): Promise<z.output<S>> {
   try {
-    return schema.parse(await run());
+    return schema.parse(await untilAborted(run(), signal));
   } catch (cause) {
     throw new Error("The tool failed", { cause });
   }
+}
+
+// The SDK aborts the signal at the tool timeout, but it does not stop the
+// tool. Stop waiting for the result here. Postgres stops the query itself
+// at its statement timeout.
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason as Error);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
 }
 
 export type SupportToolName = keyof ReturnType<typeof createSupportTools>;
@@ -42,8 +56,8 @@ export function createSupportTools({ db, customerId }: SupportToolsOptions) {
         "Get the name, plan and sign-up date of the customer who opened the ticket.",
       inputSchema: z.object({}),
       outputSchema: customerResultSchema,
-      execute: () =>
-        checkedResult(customerResultSchema, () => getCustomer(db, customerId)),
+      execute: (_input, { abortSignal }) =>
+        checkedResult(customerResultSchema, abortSignal, () => getCustomer(db, customerId)),
     }),
     getPaymentHistory: tool({
       description:
@@ -52,8 +66,8 @@ export function createSupportTools({ db, customerId }: SupportToolsOptions) {
         "hasMore is true when older transactions are not in the list.",
       inputSchema: z.object({}),
       outputSchema: paymentHistoryResultSchema,
-      execute: () =>
-        checkedResult(paymentHistoryResultSchema, () =>
+      execute: (_input, { abortSignal }) =>
+        checkedResult(paymentHistoryResultSchema, abortSignal, () =>
           getPaymentHistory(db, customerId),
         ),
     }),
@@ -70,8 +84,8 @@ export function createSupportTools({ db, customerId }: SupportToolsOptions) {
           .describe("Keywords to search for"),
       }),
       outputSchema: policySearchResultSchema,
-      execute: ({ query }) =>
-        checkedResult(policySearchResultSchema, () =>
+      execute: ({ query }, { abortSignal }) =>
+        checkedResult(policySearchResultSchema, abortSignal, () =>
           searchPolicies(db, query),
         ),
     }),

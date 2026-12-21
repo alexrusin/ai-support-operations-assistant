@@ -1,7 +1,10 @@
 import type { StepResult, ToolSet } from "ai";
-import type { RunInfo, ToolCallRecord } from "../../domain/runs/record-run.js";
+import { ZodError } from "zod";
+import type { RunInfo, ToolCallRecord, ToolErrorCode } from "../../domain/runs/record-run.js";
+import { isTimeout } from "./timeout.js";
 
 type Step = StepResult<ToolSet>;
+type ToolCall = Step["toolCalls"][number];
 
 // Collects the steps while the agent runs. When a later step fails,
 // generateText throws and its error does not have the earlier steps.
@@ -29,28 +32,41 @@ function toolCallsOf(step: Step): ToolCallRecord[] {
   return step.toolCalls.map((call) => ({
     toolName: call.toolName,
     input: call.input,
-    ...outcomeOf(step, call.toolCallId),
+    ...outcomeOf(step, call),
     durationMs: roundOrNull(step.performance.toolExecutionMs[call.toolCallId]),
   }));
 }
 
-function outcomeOf(step: Step, toolCallId: string): Pick<ToolCallRecord, "output" | "error"> {
+type Outcome = Pick<ToolCallRecord, "output" | "error" | "errorCode">;
+
+function outcomeOf(step: Step, call: ToolCall): Outcome {
   for (const part of step.content) {
-    if (part.type === "tool-result" && part.toolCallId === toolCallId) {
-      return { output: part.output, error: null };
+    if (part.type === "tool-result" && part.toolCallId === call.toolCallId) {
+      return { output: part.output, error: null, errorCode: null };
     }
-    if (part.type === "tool-error" && part.toolCallId === toolCallId) {
-      return { output: null, error: realMessage(part.error) };
+    if (part.type === "tool-error" && part.toolCallId === call.toolCallId) {
+      // The SDK did not run the tool. The error is only a message.
+      if (call.invalid) return { output: null, error: String(part.error), errorCode: "invalid_input" };
+      return { output: null, ...describeToolError(part.error) };
     }
   }
-  return { output: null, error: "the tool did not run" };
+  return { output: null, error: "the tool did not run", errorCode: "failed" };
 }
 
 // A tool that fails throws a generic error for the model. The cause has the
 // real one.
-function realMessage(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  return error.cause instanceof Error ? error.cause.message : error.message;
+function describeToolError(error: unknown): { error: string; errorCode: ToolErrorCode } {
+  const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+  return {
+    error: cause instanceof Error ? cause.message : String(cause),
+    errorCode: toolErrorCode(cause),
+  };
+}
+
+function toolErrorCode(cause: unknown): ToolErrorCode {
+  if (cause instanceof ZodError) return "invalid_result";
+  if (isTimeout(cause)) return "timeout";
+  return "failed";
 }
 
 function roundOrNull(ms: number | undefined): number | null {
